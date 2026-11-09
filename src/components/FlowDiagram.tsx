@@ -33,9 +33,9 @@ type DiagramRect = { x: number; y: number; w: number; h: number };
 const VB_W = 644;
 const VB_H = 288;
 const COL_MARGIN_X = 22;
-const NODE_W = 100;
-const NODE_H = 52;
-const NODE_Y = 52;
+const NODE_W = 108;
+const NODE_H = 60;
+const NODE_Y = 50;
 const ZONE_W = 180;
 const ZONE_H = 72;
 const ZONE_Y = 184;
@@ -76,15 +76,16 @@ const ZONE: Record<"paid" | "blocked" | "raise", DiagramRect> = {
 };
 
 const CHIP: { x: number; w: number; label: string }[] = [
-  { x: COL_CENTER[0] - 60, w: 120, label: "1. Describe job" },
-  { x: COL_CENTER[1] - 60, w: 120, label: "2. Approve seal" },
-  { x: COL_CENTER[2] - 80, w: 160, label: "3. Buy / Block / Raise" },
+  { x: COL_CENTER[0] - 64, w: 128, label: "1. SERV describes" },
+  { x: COL_CENTER[1] - 64, w: 128, label: "2. Kite seals" },
+  { x: COL_CENTER[2] - 88, w: 176, label: "3. Kite buy · SERV raise" },
 ];
 
-const STAGES: { id: StageId; label: string; sub: string }[] = [
-  { id: "describe", label: "Describe", sub: "your job" },
-  { id: "seal", label: "Seal", sub: "you approve" },
-  { id: "buy", label: "Buy", sub: "under the cap" },
+/** Actors from product map: SERV = judgment, Kite = Passport spend rail. */
+const STAGES: { id: StageId; label: string; sub: string; actor: string }[] = [
+  { id: "describe", label: "Describe", sub: "free text → plan", actor: "SERV" },
+  { id: "seal", label: "Seal", sub: "you approve", actor: "Kite" },
+  { id: "buy", label: "Buy", sub: "under the cap", actor: "Kite" },
 ];
 
 const EDGE_PAIRS: [StageId, StageId][] = [
@@ -191,8 +192,8 @@ export function FlowDiagram({
 
   const paidSub =
     outcome && isDone
-      ? "Under your approved cap"
-      : "Allowed spends go through";
+      ? "Kite · under your cap"
+      : "Kite pays allowed spends";
 
   const blockedTitle =
     outcome && isDone
@@ -206,7 +207,7 @@ export function FlowDiagram({
   const blockedSub =
     outcome && isDone && outcome.blockedCount > 0
       ? "Price above per-quote cap"
-      : "Overspend never pays";
+      : "Code refuses overspend";
 
   const raiseTitle =
     outcome && isDone
@@ -217,8 +218,8 @@ export function FlowDiagram({
 
   const raiseSub =
     outcome && isDone && outcome.raiseAsked
-      ? "Ask before spending more"
-      : "Never silent escalate";
+      ? "SERV phrases the ask"
+      : "SERV · never silent escalate";
 
   const highlightPaid = isDone
     ? Boolean(outcome && outcome.paidCount > 0)
@@ -398,9 +399,17 @@ export function FlowDiagram({
                   rx={12}
                 />
                 <text
+                  className="qs-diagram-actor"
+                  x={c.x}
+                  y={c.y - 14}
+                  textAnchor="middle"
+                >
+                  {stage.actor}
+                </text>
+                <text
                   className="qs-diagram-node-label"
                   x={c.x}
-                  y={c.y - 4}
+                  y={c.y + 2}
                   textAnchor="middle"
                 >
                   {stage.label}
@@ -408,7 +417,7 @@ export function FlowDiagram({
                 <text
                   className="qs-diagram-node-sub"
                   x={c.x}
-                  y={c.y + 12}
+                  y={c.y + 16}
                   textAnchor="middle"
                 >
                   {stage.sub}
@@ -480,7 +489,7 @@ export function FlowDiagram({
                 delay: "0.42s",
                 highlight: highlightPaid,
                 activeClass: "qs-diagram-zone qs-diagram-zone-ok",
-                eyebrow: "Buy",
+                eyebrow: "Buy · Kite",
                 title: paidTitle,
                 sub: paidSub,
               },
@@ -489,7 +498,7 @@ export function FlowDiagram({
                 delay: "0.5s",
                 highlight: highlightBlocked,
                 activeClass: "qs-diagram-zone qs-diagram-zone-blocked",
-                eyebrow: "Block",
+                eyebrow: "Block · Code",
                 title: blockedTitle,
                 sub: blockedSub,
               },
@@ -498,7 +507,7 @@ export function FlowDiagram({
                 delay: "0.58s",
                 highlight: highlightRaise,
                 activeClass: "qs-diagram-zone qs-diagram-zone-raise",
-                eyebrow: "Raise",
+                eyebrow: "Raise · SERV",
                 title: raiseTitle,
                 sub: raiseSub,
               },
@@ -617,6 +626,9 @@ export function FlowDiagram({
                     {index + 1}
                   </span>
                   <div className="min-w-0">
+                    <p className="m-0 font-mono text-[0.62rem] uppercase tracking-[0.12em] text-[rgba(117,217,231,0.75)]">
+                      {stage.actor}
+                    </p>
                     <p className="m-0 text-sm font-semibold text-[var(--foreground)]">
                       {stage.label}
                     </p>
@@ -639,7 +651,7 @@ export function FlowDiagram({
             }`}
           >
             <p className="m-0 font-mono text-[0.62rem] uppercase tracking-[0.12em] text-[var(--muted)]">
-              Buy
+              Buy · Kite
             </p>
             <p className="m-0 mt-1 text-sm font-semibold">{paidTitle}</p>
             <p className="m-0 mt-0.5 font-mono text-[0.68rem] text-[var(--muted)]">
@@ -654,7 +666,7 @@ export function FlowDiagram({
             }`}
           >
             <p className="m-0 font-mono text-[0.62rem] uppercase tracking-[0.12em] text-[var(--muted)]">
-              Block
+              Block · Code
             </p>
             <p className="m-0 mt-1 text-sm font-semibold">{blockedTitle}</p>
             <p className="m-0 mt-0.5 font-mono text-[0.68rem] text-[var(--muted)]">
@@ -669,7 +681,7 @@ export function FlowDiagram({
             }`}
           >
             <p className="m-0 font-mono text-[0.62rem] uppercase tracking-[0.12em] text-[var(--muted)]">
-              Raise
+              Raise · SERV
             </p>
             <p className="m-0 mt-1 text-sm font-semibold">{raiseTitle}</p>
             <p className="m-0 mt-0.5 font-mono text-[0.68rem] text-[var(--muted)]">

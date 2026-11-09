@@ -780,6 +780,15 @@ body.qs-intro-active {
   fill: rgba(91, 238, 190, 0.1);
 }
 
+.qs-diagram-actor {
+  fill: rgba(117, 217, 231, 0.82);
+  font-size: 7.5px;
+  font-weight: 600;
+  font-family: var(--font-geist-mono), monospace;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
 .qs-diagram-node-label {
   fill: #f5fbfd;
   font-size: 11.5px;
