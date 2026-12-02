@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getKiteStatus } from "@/shared/kite/cli";
 import { QUOTE_CATALOG } from "@/shared/quotes/catalog";
+import { graphShardingHealth } from "@/shared/serv/graph-sharding/config";
 import { modelPolicyHealth } from "@/shared/serv/model-policy";
 
 export async function GET() {
@@ -13,6 +14,7 @@ export async function GET() {
     mode: kite.modeHint,
     rail: kite.rail,
     serv: modelPolicyHealth(),
+    graphSharding: graphShardingHealth(),
     kite: {
       installed: kite.installed,
       version: kite.version,

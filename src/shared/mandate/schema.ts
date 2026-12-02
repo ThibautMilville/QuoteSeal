@@ -39,7 +39,25 @@ export const MandatePlanSchema = z.object({
   session: SessionProposalSchema,
   plan: z.array(PlanStepSchema).min(1),
   rationale: z.string(),
-  source: z.enum(["serv", "fallback"]),
+  source: z.enum(["serv", "fallback", "graph"]),
+  graphAudit: z
+    .object({
+      graphId: z.string(),
+      runId: z.string().optional(),
+      mode: z.enum(["console", "local", "inference"]),
+      steps: z.array(
+        z.object({
+          stepId: z.string(),
+          kind: z.enum(["prompt", "script"]),
+          status: z.enum(["success", "failed", "skipped"]),
+          durationMs: z.number().optional(),
+          case: z.string().nullable().optional(),
+          outputPreview: z.string().optional(),
+          model: z.string().optional(),
+        }),
+      ),
+    })
+    .optional(),
 });
 
 export type MandatePlan = z.infer<typeof MandatePlanSchema>;

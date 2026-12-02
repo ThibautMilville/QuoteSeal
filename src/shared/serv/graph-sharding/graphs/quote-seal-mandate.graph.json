@@ -1,0 +1,206 @@
+{
+  "name": "QuoteSeal - mandate compile",
+  "entryStepId": "validate_mandate_input",
+  "maxSteps": 12,
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "message": { "type": "string" },
+      "origin": { "type": "string" }
+    },
+    "required": ["message", "origin"]
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "mandate": { "type": "object" },
+      "session": { "type": "object" },
+      "plan": { "type": "array" },
+      "rationale": { "type": "string" }
+    },
+    "required": ["mandate", "session", "plan", "rationale"]
+  },
+  "steps": [
+    {
+      "id": "validate_mandate_input",
+      "kind": "script",
+      "goal": "Validate mandate NL input and origin URL before any model step.",
+      "code": "__VALIDATE_MANDATE_INPUT__",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "message": { "type": "string" },
+          "origin": { "type": "string" }
+        },
+        "required": ["message", "origin"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean" },
+          "message": { "type": "string" },
+          "origin": { "type": "string" },
+          "errors": { "type": "array" }
+        },
+        "required": ["ok", "message", "origin", "errors"]
+      },
+      "bindings": [
+        {
+          "to": "message",
+          "from": { "kind": "graphInput", "path": "message" }
+        },
+        {
+          "to": "origin",
+          "from": { "kind": "graphInput", "path": "origin" }
+        }
+      ],
+      "next": [{ "to": "extract_mandate_intent" }]
+    },
+    {
+      "id": "extract_mandate_intent",
+      "kind": "prompt",
+      "generationRole": "agent",
+      "goal": "Read the user mandate message and return ONLY JSON with job, city, areaM2, maxQuotes, maxAmountPerTx, maxTotalAmount, ttlHours, preferredTiers (array of cheap|standard|premium). USDC caps only.",
+      "model": "gpt-5.4",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "message": { "type": "string" }
+        },
+        "required": ["message"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "job": { "type": "string" },
+          "city": { "type": "string" },
+          "areaM2": { "type": "number" },
+          "maxQuotes": { "type": "number" },
+          "maxAmountPerTx": { "type": "number" },
+          "maxTotalAmount": { "type": "number" },
+          "ttlHours": { "type": "number" },
+          "preferredTiers": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        },
+        "required": [
+          "job",
+          "city",
+          "areaM2",
+          "maxQuotes",
+          "maxAmountPerTx",
+          "maxTotalAmount",
+          "ttlHours",
+          "preferredTiers"
+        ]
+      },
+      "bindings": [
+        {
+          "to": "message",
+          "from": { "kind": "step", "stepId": "validate_mandate_input", "path": "message" }
+        }
+      ],
+      "next": [{ "to": "rebuild_executable_plan" }]
+    },
+    {
+      "id": "rebuild_executable_plan",
+      "kind": "script",
+      "goal": "Deterministically build session proposal and quote plan from typed mandate fields.",
+      "code": "__REBUILD_EXECUTABLE_PLAN__",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "mandate": { "type": "object" },
+          "origin": { "type": "string" }
+        },
+        "required": ["mandate", "origin"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "mandate": { "type": "object" },
+          "session": { "type": "object" },
+          "plan": { "type": "array" },
+          "rationaleSeed": { "type": "string" }
+        },
+        "required": ["mandate", "session", "plan", "rationaleSeed"]
+      },
+      "bindings": [
+        {
+          "to": "mandate",
+          "from": { "kind": "step", "stepId": "extract_mandate_intent", "path": "/" }
+        },
+        {
+          "to": "origin",
+          "from": { "kind": "step", "stepId": "validate_mandate_input", "path": "origin" }
+        }
+      ],
+      "next": [{ "to": "write_mandate_rationale" }]
+    },
+    {
+      "id": "write_mandate_rationale",
+      "kind": "prompt",
+      "generationRole": "agent",
+      "goal": "Write one short English rationale (max 320 chars) for the sealed spending plan. Return ONLY JSON {\"rationale\": string}.",
+      "model": "gpt-5.4-mini",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "rationaleSeed": { "type": "string" },
+          "mandate": { "type": "object" }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "rationale": { "type": "string" }
+        },
+        "required": ["rationale"]
+      },
+      "bindings": [
+        {
+          "to": "rationaleSeed",
+          "from": {
+            "kind": "step",
+            "stepId": "rebuild_executable_plan",
+            "path": "rationaleSeed"
+          }
+        },
+        {
+          "to": "mandate",
+          "from": { "kind": "step", "stepId": "rebuild_executable_plan", "path": "mandate" }
+        }
+      ],
+      "next": [{ "to": "assemble_mandate_output" }]
+    },
+    {
+      "id": "assemble_mandate_output",
+      "kind": "script",
+      "goal": "Merge plan fields into graph output schema.",
+      "code": "__ASSEMBLE_MANDATE_OUTPUT__",
+      "inputSchema": { "type": "object" },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "mandate": { "type": "object" },
+          "session": { "type": "object" },
+          "plan": { "type": "array" },
+          "rationale": { "type": "string" }
+        },
+        "required": ["mandate", "session", "plan", "rationale"]
+      },
+      "bindings": [
+        {
+          "to": "built",
+          "from": { "kind": "step", "stepId": "rebuild_executable_plan", "path": "/" }
+        },
+        {
+          "to": "rationaleObj",
+          "from": { "kind": "step", "stepId": "write_mandate_rationale", "path": "/" }
+        }
+      ],
+      "next": []
+    }
+  ]
+}

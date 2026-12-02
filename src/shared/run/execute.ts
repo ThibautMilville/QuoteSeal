@@ -5,6 +5,8 @@ import {
   resolveQuoteOffer,
 } from "@/shared/quotes/catalog";
 import { composeRaiseAsk } from "@/shared/serv/client";
+import { shouldUseGraphSharding } from "@/shared/serv/graph-sharding/config";
+import { runPaymentGraph } from "@/shared/serv/graph-sharding/run-graph";
 import {
   authorizePayment,
   createSealedSession,
@@ -45,7 +47,13 @@ export type RunEvent =
       type: "raise_ask";
       summary: string;
       suggestedMaxPerTx: number;
-      source: "serv" | "fallback";
+      source: "serv" | "fallback" | "graph";
+    }
+  | {
+      type: "graph_audit";
+      graphId: string;
+      mode: string;
+      steps: Array<{ stepId: string; kind: string; status: string }>;
     }
   | {
       type: "done";
@@ -65,6 +73,15 @@ export type RunResult = {
 
 function absoluteUrl(origin: string, path: string): string {
   return `${origin.replace(/\/$/, "")}${path}`;
+}
+
+function blockMessage(code: string): string {
+  if (code === "session_endpoint_forbidden") {
+    return "Endpoint outside sealed session scope";
+  }
+  if (code === "session_total_exceeded") return "Total cap would be exceeded";
+  if (code === "session_rule_exceeded") return "Per-tx cap exceeded";
+  return "Blocked by payment graph";
 }
 
 /** Local sealed-session runner (Kite-shaped errors, zero external spend). */
@@ -103,11 +120,90 @@ export async function executeSealedRun(
       expectedPriceUsdc: offer.priceUsdc,
     });
 
-    const decision = authorizePayment({
+    let decision = authorizePayment({
       token: session.token,
       amountUsdc: offer.priceUsdc,
       endpointUrl: url,
     });
+
+    if (shouldUseGraphSharding()) {
+      const allowedPath = session.proposal.allowedEndpoints.some((allowedUrl) => {
+        try {
+          return new URL(allowedUrl).pathname === new URL(url).pathname;
+        } catch {
+          return allowedUrl.includes(new URL(url).pathname);
+        }
+      });
+
+      try {
+        const { output, audit } = await runPaymentGraph({
+          maxAmountPerTx: session.proposal.maxAmountPerTx,
+          maxTotalAmount: session.proposal.maxTotalAmount,
+          spentTotal: session.spentTotal,
+          amountUsdc: offer.priceUsdc,
+          endpointAllowed: allowedPath,
+          tier: step.tier,
+          vendor: offer.vendor,
+          priceUsdc: offer.priceUsdc,
+        });
+        events.push({
+          type: "graph_audit",
+          graphId: audit.graphId,
+          mode: audit.mode,
+          steps: audit.steps.map((s) => ({
+            stepId: s.stepId,
+            kind: s.kind,
+            status: s.status,
+          })),
+        });
+        const pay = output as {
+          action?: string;
+          code?: string;
+          risk?: string;
+          raiseSummary?: string | null;
+          suggestedMaxPerTx?: number | null;
+        };
+        if (pay.action === "block") {
+          const code =
+            pay.code === "session_total_exceeded" ||
+            pay.code === "session_endpoint_forbidden" ||
+            pay.code === "session_rule_exceeded"
+              ? pay.code
+              : pay.risk === "over_total"
+                ? "session_total_exceeded"
+                : pay.risk === "endpoint_forbidden"
+                  ? "session_endpoint_forbidden"
+                  : "session_rule_exceeded";
+          decision = {
+            ok: false,
+            code,
+            message: blockMessage(code),
+            session,
+          };
+          if (
+            !raiseSuggested &&
+            typeof pay.raiseSummary === "string" &&
+            pay.raiseSummary.length > 0 &&
+            (code === "session_rule_exceeded" || code === "session_total_exceeded")
+          ) {
+            raiseSuggested = true;
+            events.push({
+              type: "raise_ask",
+              summary: pay.raiseSummary,
+              suggestedMaxPerTx:
+                typeof pay.suggestedMaxPerTx === "number"
+                  ? pay.suggestedMaxPerTx
+                  : offer.priceUsdc,
+              source: "graph",
+            });
+          }
+        } else if (pay.action === "pay") {
+          decision = { ok: true, session };
+        }
+      } catch {
+        // keep store decision
+      }
+    }
 
     if (!decision.ok) {
       blockedCount += 1;

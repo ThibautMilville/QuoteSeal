@@ -1,0 +1,400 @@
+{
+  "name": "QuoteSeal - sealed payment",
+  "entryStepId": "authorize_payment_check",
+  "maxSteps": 10,
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "maxAmountPerTx": { "type": "number" },
+      "maxTotalAmount": { "type": "number" },
+      "spentTotal": { "type": "number" },
+      "amountUsdc": { "type": "number" },
+      "endpointAllowed": { "type": "boolean" },
+      "tier": { "type": "string" },
+      "vendor": { "type": "string" },
+      "priceUsdc": { "type": "number" }
+    },
+    "required": [
+      "maxAmountPerTx",
+      "maxTotalAmount",
+      "spentTotal",
+      "amountUsdc",
+      "endpointAllowed",
+      "tier",
+      "vendor",
+      "priceUsdc"
+    ]
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "action": { "type": "string", "enum": ["pay", "block"] },
+      "code": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "session_rule_exceeded",
+          "session_total_exceeded",
+          "session_endpoint_forbidden"
+        ]
+      },
+      "risk": {
+        "type": "string",
+        "enum": [
+          "pay",
+          "over_per_quote",
+          "over_total",
+          "endpoint_forbidden"
+        ]
+      },
+      "raiseSummary": { "type": ["string", "null"] },
+      "suggestedMaxPerTx": { "type": ["number", "null"] }
+    },
+    "required": [
+      "action",
+      "code",
+      "risk",
+      "raiseSummary",
+      "suggestedMaxPerTx"
+    ],
+    "additionalProperties": false
+  },
+  "steps": [
+    {
+      "id": "authorize_payment_check",
+      "kind": "script",
+      "goal": "Deterministic seal check: per-tx cap, total cap, allowed endpoint.",
+      "code": "__AUTHORIZE_PAYMENT_CHECK__",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "maxAmountPerTx": { "type": "number" },
+          "maxTotalAmount": { "type": "number" },
+          "spentTotal": { "type": "number" },
+          "amountUsdc": { "type": "number" },
+          "endpointAllowed": { "type": "boolean" }
+        },
+        "required": [
+          "maxAmountPerTx",
+          "maxTotalAmount",
+          "spentTotal",
+          "amountUsdc",
+          "endpointAllowed"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean" },
+          "code": { "type": "string" },
+          "message": { "type": "string" },
+          "spentTotal": { "type": "number" }
+        },
+        "required": ["ok", "code", "message", "spentTotal"]
+      },
+      "bindings": [
+        {
+          "to": "maxAmountPerTx",
+          "from": { "kind": "graphInput", "path": "maxAmountPerTx" }
+        },
+        {
+          "to": "maxTotalAmount",
+          "from": { "kind": "graphInput", "path": "maxTotalAmount" }
+        },
+        {
+          "to": "spentTotal",
+          "from": { "kind": "graphInput", "path": "spentTotal" }
+        },
+        {
+          "to": "amountUsdc",
+          "from": { "kind": "graphInput", "path": "amountUsdc" }
+        },
+        {
+          "to": "endpointAllowed",
+          "from": { "kind": "graphInput", "path": "endpointAllowed" }
+        }
+      ],
+      "next": [{ "to": "classify_quote_risk" }]
+    },
+    {
+      "id": "classify_quote_risk",
+      "kind": "prompt",
+      "generationRole": "decision",
+      "goal": "Pick the branch for this quote attempt based on the authorization code. Use enum case only.",
+      "cases": [
+        "within_per_tx",
+        "exceeds_per_tx",
+        "exceeds_total",
+        "endpoint_forbidden",
+        "ok"
+      ],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ok": { "type": "boolean" },
+          "code": { "type": "string" },
+          "message": { "type": "string" },
+          "tier": { "type": "string" },
+          "vendor": { "type": "string" },
+          "priceUsdc": { "type": "number" }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "case": { "type": "string" },
+          "summary": { "type": "string" }
+        },
+        "required": ["case", "summary"]
+      },
+      "bindings": [
+        {
+          "to": "ok",
+          "from": { "kind": "step", "stepId": "authorize_payment_check", "path": "ok" }
+        },
+        {
+          "to": "code",
+          "from": { "kind": "step", "stepId": "authorize_payment_check", "path": "code" }
+        },
+        {
+          "to": "message",
+          "from": { "kind": "step", "stepId": "authorize_payment_check", "path": "message" }
+        },
+        {
+          "to": "tier",
+          "from": { "kind": "graphInput", "path": "tier" }
+        },
+        {
+          "to": "vendor",
+          "from": { "kind": "graphInput", "path": "vendor" }
+        },
+        {
+          "to": "priceUsdc",
+          "from": { "kind": "graphInput", "path": "priceUsdc" }
+        }
+      ],
+      "next": [
+        { "to": "pay_allowed", "when": { "case": "within_per_tx" } },
+        { "to": "pay_allowed", "when": { "case": "ok" } },
+        { "to": "compose_raise_ask", "when": { "case": "exceeds_per_tx" } },
+        { "to": "compose_raise_ask", "when": { "case": "exceeds_total" } },
+        { "to": "block_endpoint", "when": { "case": "endpoint_forbidden" } }
+      ]
+    },
+    {
+      "id": "pay_allowed",
+      "kind": "script",
+      "goal": "Format allowed payment graph output.",
+      "code": "__PAY_ALLOWED__",
+      "inputSchema": { "type": "object" },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "action": { "type": "string", "enum": ["pay", "block"] },
+          "code": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "session_rule_exceeded",
+              "session_total_exceeded",
+              "session_endpoint_forbidden"
+            ]
+          },
+          "risk": {
+            "type": "string",
+            "enum": [
+              "pay",
+              "over_per_quote",
+              "over_total",
+              "endpoint_forbidden"
+            ]
+          },
+          "raiseSummary": { "type": ["string", "null"] },
+          "suggestedMaxPerTx": { "type": ["number", "null"] }
+        },
+        "required": [
+          "action",
+          "code",
+          "risk",
+          "raiseSummary",
+          "suggestedMaxPerTx"
+        ],
+        "additionalProperties": false
+      },
+      "bindings": [
+        {
+          "to": "auth",
+          "from": { "kind": "step", "stepId": "authorize_payment_check", "path": "/" }
+        }
+      ],
+      "next": []
+    },
+    {
+      "id": "block_endpoint",
+      "kind": "script",
+      "goal": "Format blocked endpoint output.",
+      "code": "__BLOCK_ENDPOINT__",
+      "inputSchema": { "type": "object" },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "action": { "type": "string", "enum": ["pay", "block"] },
+          "code": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "session_rule_exceeded",
+              "session_total_exceeded",
+              "session_endpoint_forbidden"
+            ]
+          },
+          "risk": {
+            "type": "string",
+            "enum": [
+              "pay",
+              "over_per_quote",
+              "over_total",
+              "endpoint_forbidden"
+            ]
+          },
+          "raiseSummary": { "type": ["string", "null"] },
+          "suggestedMaxPerTx": { "type": ["number", "null"] }
+        },
+        "required": [
+          "action",
+          "code",
+          "risk",
+          "raiseSummary",
+          "suggestedMaxPerTx"
+        ],
+        "additionalProperties": false
+      },
+      "bindings": [
+        {
+          "to": "auth",
+          "from": { "kind": "step", "stepId": "authorize_payment_check", "path": "/" }
+        }
+      ],
+      "next": []
+    },
+    {
+      "id": "compose_raise_ask",
+      "kind": "prompt",
+      "generationRole": "agent",
+      "goal": "Write raise-ask copy for a blocked quote. Return ONLY JSON with summary (string) and suggestedMaxPerTx (number). Never suggest silent retry.",
+      "model": "gpt-5.4-mini",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "code": { "type": "string" },
+          "message": { "type": "string" },
+          "vendor": { "type": "string" },
+          "tier": { "type": "string" },
+          "priceUsdc": { "type": "number" },
+          "maxAmountPerTx": { "type": "number" },
+          "maxTotalAmount": { "type": "number" },
+          "spentTotal": { "type": "number" }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "summary": { "type": "string" },
+          "suggestedMaxPerTx": { "type": "number" }
+        },
+        "required": ["summary", "suggestedMaxPerTx"]
+      },
+      "bindings": [
+        {
+          "to": "code",
+          "from": { "kind": "step", "stepId": "authorize_payment_check", "path": "code" }
+        },
+        {
+          "to": "message",
+          "from": { "kind": "step", "stepId": "authorize_payment_check", "path": "message" }
+        },
+        {
+          "to": "vendor",
+          "from": { "kind": "graphInput", "path": "vendor" }
+        },
+        {
+          "to": "tier",
+          "from": { "kind": "graphInput", "path": "tier" }
+        },
+        {
+          "to": "priceUsdc",
+          "from": { "kind": "graphInput", "path": "priceUsdc" }
+        },
+        {
+          "to": "maxAmountPerTx",
+          "from": { "kind": "graphInput", "path": "maxAmountPerTx" }
+        },
+        {
+          "to": "maxTotalAmount",
+          "from": { "kind": "graphInput", "path": "maxTotalAmount" }
+        },
+        {
+          "to": "spentTotal",
+          "from": { "kind": "graphInput", "path": "spentTotal" }
+        }
+      ],
+      "next": [{ "to": "format_raise_block" }]
+    },
+    {
+      "id": "format_raise_block",
+      "kind": "script",
+      "goal": "Merge raise copy with block decision for audit output.",
+      "code": "__FORMAT_RAISE_BLOCK__",
+      "inputSchema": { "type": "object" },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "action": { "type": "string", "enum": ["pay", "block"] },
+          "code": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "session_rule_exceeded",
+              "session_total_exceeded",
+              "session_endpoint_forbidden"
+            ]
+          },
+          "risk": {
+            "type": "string",
+            "enum": [
+              "pay",
+              "over_per_quote",
+              "over_total",
+              "endpoint_forbidden"
+            ]
+          },
+          "raiseSummary": { "type": ["string", "null"] },
+          "suggestedMaxPerTx": { "type": ["number", "null"] }
+        },
+        "required": [
+          "action",
+          "code",
+          "risk",
+          "raiseSummary",
+          "suggestedMaxPerTx"
+        ],
+        "additionalProperties": false
+      },
+      "bindings": [
+        {
+          "to": "auth",
+          "from": { "kind": "step", "stepId": "authorize_payment_check", "path": "/" }
+        },
+        {
+          "to": "raise",
+          "from": { "kind": "step", "stepId": "compose_raise_ask", "path": "/" }
+        },
+        {
+          "to": "risk",
+          "from": { "kind": "step", "stepId": "classify_quote_risk", "path": "/" }
+        }
+      ],
+      "next": []
+    }
+  ]
+}

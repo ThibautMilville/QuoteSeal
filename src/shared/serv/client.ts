@@ -15,6 +15,8 @@ import {
   hasServApiKey,
   modelForStep,
 } from "@/shared/serv/model-policy";
+import { shouldUseGraphSharding } from "@/shared/serv/graph-sharding/config";
+import { runMandateGraph } from "@/shared/serv/graph-sharding/run-graph";
 
 export { hasServApiKey } from "@/shared/serv/model-policy";
 
@@ -58,6 +60,24 @@ export async function compileMandatePlan(
   message: string,
   origin: string,
 ): Promise<MandatePlan> {
+  if (shouldUseGraphSharding()) {
+    try {
+      const { output, audit } = await runMandateGraph({ message, origin });
+      const body = output as Record<string, unknown>;
+      const parsed = {
+        mandate: body.mandate,
+        session: body.session,
+        plan: body.plan,
+        rationale: String(body.rationale ?? ""),
+        source: "graph" as const,
+        graphAudit: audit,
+      };
+      return MandatePlanSchema.parse(parsed);
+    } catch {
+      // fall through to serv / fallback
+    }
+  }
+
   if (!hasServApiKey()) {
     return buildFallbackPlan(message, origin);
   }
@@ -118,7 +138,7 @@ export type RaiseAskInput = {
 export type RaiseAskResult = {
   summary: string;
   suggestedMaxPerTx: number;
-  source: "serv" | "fallback";
+  source: "serv" | "fallback" | "graph";
 };
 
 export function buildRaiseAskFallback(input: RaiseAskInput): RaiseAskResult {

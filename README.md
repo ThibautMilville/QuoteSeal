@@ -11,11 +11,11 @@ Agents that can pay need hard caps. QuoteSeal turns a plain-English request into
 | OpenAPI | https://quoteseal.ozc.fr/openapi.yaml |
 | License | MIT |
 
-![Landing / hero + assistant](./docs/screenshots/landing-hero.png)
+![Landing / hero + assistant](./docs/social/01-landing-hero.png)
 
-![Chat spending seal](./docs/screenshots/chat-seal.png)
+![Chat spending seal](./docs/social/02-seal-approve.png)
 
-![Paid quotes + blocked premium + raise ask](./docs/screenshots/paid-blocked.png)
+![Paid quotes + blocked premium + raise ask](./docs/social/05-paid-blocked.png)
 
 ## Built for the Kite track
 
@@ -27,9 +27,9 @@ Agents that can pay need hard caps. QuoteSeal turns a plain-English request into
 
 **Safety note (judges):** quote-network fixtures do not move real funds unless a Passport spending session is explicitly approved. Hosts without `kpass` (e.g. public Dokploy) still expose published agent identity via env and fall back to a sealed local session.
 
-UI section: `#kite` on the live site.
+UI section: `#kite` (nav label: Identity) on the live site.
 
-![Kite track section](./docs/screenshots/kite-track.png)
+![Kite / Identity section](./docs/social/06-kite-identity.png)
 
 ## Where SERV sits (rules = code, judgment = SERV)
 
@@ -46,17 +46,17 @@ Without `SERV_API_KEY`, mandate compile and raise phrasing use deterministic fal
 
 ## How it works
 
-| Step | What you see | What runs |
-| --- | --- | --- |
-| **Describe** | Chat + scenario chips | `POST /api/mandate` → sealed plan |
-| **Seal** | Plain-English caps + Approve | Session proposal (per-tx + total + TTL) |
-| **Buy** | Paid quote cards | Local merchants under the seal |
-| **Block** | Clear refusal copy | Pay-time rule check refuses overspend |
-| **Raise** | New approval ask | Optional SERV phrasing for a higher cap |
+| Step | Who | What you see | What runs |
+| --- | --- | --- | --- |
+| **Describe** | **SERV** | Chat + scenario chips | `POST /api/mandate` → sealed plan |
+| **Seal** | **Kite** (you approve) | Plain-English caps + Approve | Session proposal (per-tx + total + TTL) |
+| **Buy** | **Kite** | Paid quote cards | Local merchants under the seal |
+| **Block** | **Code** | Clear refusal copy | Pay-time rule check refuses overspend |
+| **Raise** | **SERV** (+ new approve) | New approval ask | Optional SERV phrasing for a higher cap |
 
-The on-page **Product flow** diagram animates Describe - Seal - Buy and the three outcomes (Buy / Block / Raise). It tracks the live chat when you run a demo.
+The on-page **Product flow** diagram animates Describe - Seal - Buy and the three outcomes (Buy / Block / Raise). Actors match prod: **SERV** describes / raise, **Kite** seals / buy, **Code** blocks. It tracks the live chat when you run a demo.
 
-![Product flow diagram](./docs/screenshots/flow-diagram.png)
+![Product flow diagram - SERV / Kite / Code](./docs/social/03-flow-diagram.png)
 
 ## Architecture
 
@@ -183,7 +183,9 @@ npm run mcp   # QUOTESEAL_BASE_URL defaults to https://quoteseal.ozc.fr
 
 **Agent rule:** when an event is `quote_blocked` / `raise_ask`, do not force the payment. Show the human a new seal approval.
 
-![Developers / agents](./docs/screenshots/developers-agents.png)
+![Agents / MCP](./docs/social/04-agents-mcp.png)
+
+![Developers / API](./docs/social/04b-developers-api.png)
 
 ## Local setup
 
@@ -204,6 +206,7 @@ npm run typecheck
 npm run build
 npm run lint
 npm run mcp
+npm run serv:graphs:sync
 ```
 
 ### Environment (`.env.example`)
@@ -235,6 +238,27 @@ Health and kite routes report install / login state. The demo remains zero real 
 - SERV proposes plans and copy; it cannot unlock a payment the seal blocks.
 - Public demo API has no auth today - treat the base URL as a demo surface.
 - Not financial advice. Fixture vendors and prices are for demonstration only.
+
+## SERV Hackathon 02 - Expansion Round (Graph Sharding)
+
+QuoteSeal routes **mandate compile** and **pay / block / raise** through two OpenServ graphs (script + agent + decision nodes). Each run returns a step audit trail (`graphAudit` on mandate, `graph_audit` events on run).
+
+| Graph | Steps | Role |
+| --- | --- | --- |
+| `quote-seal-mandate` | 2 scripts, 2 agents | NL → validate → extract → rebuild plan → rationale |
+| `quote-seal-payment` | 3 scripts, 1 decision (Jev), 1 agent | authorize → classify risk → pay or raise copy |
+
+**Sync graphs to OpenServ console** (needs `SERV_API_KEY`):
+
+```bash
+npm run serv:graphs:sync
+```
+
+Copy printed `SERV_GRAPH_MANDATE_ID` and `SERV_GRAPH_PAYMENT_ID` into `.env.local`, set `SERV_USE_GRAPH_SHARDING=true`, restart the app. Check `GET /api/health` → `graphSharding`.
+
+Without a console key or graph ids, the same graph topology runs **locally** (`mode: local`) so demos and CI stay usable. Production / judging: sync graphs, screenshot Runs in [console.openserv.ai/graphs](https://console.openserv.ai/graphs), submit via the Expansion Round typeform.
+
+Definitions live under `src/shared/serv/graph-sharding/graphs/*.graph.json`. Script node source is in `script-nodes.ts` (sandbox JS, no imports).
 
 ## Hackathon context
 
