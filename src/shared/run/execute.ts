@@ -127,24 +127,14 @@ export async function executeSealedRun(
     });
 
     if (shouldUseGraphSharding()) {
-      const allowedPath = session.proposal.allowedEndpoints.some((allowedUrl) => {
-        try {
-          return new URL(allowedUrl).pathname === new URL(url).pathname;
-        } catch {
-          return allowedUrl.includes(new URL(url).pathname);
-        }
-      });
-
       try {
         const { output, audit } = await runPaymentGraph({
-          maxAmountPerTx: session.proposal.maxAmountPerTx,
-          maxTotalAmount: session.proposal.maxTotalAmount,
-          spentTotal: session.spentTotal,
-          amountUsdc: offer.priceUsdc,
-          endpointAllowed: allowedPath,
           tier: step.tier,
           vendor: offer.vendor,
           priceUsdc: offer.priceUsdc,
+          maxAmountPerTx: session.proposal.maxAmountPerTx,
+          maxTotalAmount: session.proposal.maxTotalAmount,
+          spentTotal: session.spentTotal,
         });
         events.push({
           type: "graph_audit",
@@ -197,7 +187,7 @@ export async function executeSealedRun(
               source: "graph",
             });
           }
-        } else if (pay.action === "pay") {
+        } else if (pay.action === "pay" && decision.ok) {
           decision = { ok: true, session };
         }
       } catch {

@@ -56,23 +56,75 @@ function getClient() {
   });
 }
 
+function usableText(value: unknown, seed: string): string {
+  const text = String(value ?? "").trim();
+  if (!text || text.toLowerCase() === "redacted") return seed;
+  return text;
+}
+
+function usableNumber(value: unknown, seed: number): number {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : seed;
+}
+
+/** Console graphs return a flat mandate. Code rebuilds the executable plan. */
+function planFromMandateGraph(
+  output: unknown,
+  message: string,
+  origin: string,
+  audit: Awaited<ReturnType<typeof runMandateGraph>>["audit"],
+): MandatePlan {
+  const body = output as Record<string, unknown>;
+  if (body.mandate && body.session && body.plan) {
+    return MandatePlanSchema.parse({
+      mandate: body.mandate,
+      session: body.session,
+      plan: body.plan,
+      rationale: String(body.rationale ?? ""),
+      source: "graph",
+      graphAudit: audit,
+    });
+  }
+
+  const seed = parseMandateFallback(message);
+  const tiers = Array.isArray(body.preferredTiers)
+    ? body.preferredTiers.filter(
+        (tier): tier is MandatePlan["mandate"]["preferredTiers"][number] =>
+          tier === "cheap" || tier === "standard" || tier === "premium",
+      )
+    : [];
+  const mandate = {
+    job: usableText(body.job, seed.job),
+    city: usableText(body.city, seed.city),
+    areaM2: usableNumber(body.areaM2, seed.areaM2),
+    maxQuotes: Math.min(
+      3,
+      Math.max(1, Math.round(usableNumber(body.maxQuotes, seed.maxQuotes))),
+    ),
+    maxAmountPerTx: usableNumber(body.maxAmountPerTx, seed.maxAmountPerTx),
+    maxTotalAmount: usableNumber(body.maxTotalAmount, seed.maxTotalAmount),
+    ttlHours: usableNumber(body.ttlHours, seed.ttlHours),
+    preferredTiers: tiers.length > 0 ? tiers : seed.preferredTiers,
+  };
+  const { plan, rationale } = buildPlan(mandate);
+  return MandatePlanSchema.parse({
+    mandate,
+    session: buildSessionProposal(mandate, origin),
+    plan,
+    rationale: usableText(body.rationale, rationale),
+    source: "graph",
+    graphAudit: audit,
+  });
+}
+
 export async function compileMandatePlan(
   message: string,
   origin: string,
 ): Promise<MandatePlan> {
   if (shouldUseGraphSharding()) {
     try {
-      const { output, audit } = await runMandateGraph({ message, origin });
-      const body = output as Record<string, unknown>;
-      const parsed = {
-        mandate: body.mandate,
-        session: body.session,
-        plan: body.plan,
-        rationale: String(body.rationale ?? ""),
-        source: "graph" as const,
-        graphAudit: audit,
-      };
-      return MandatePlanSchema.parse(parsed);
+      const { output, audit } = await runMandateGraph({ message });
+      return planFromMandateGraph(output, message, origin, audit);
     } catch {
       // fall through to serv / fallback
     }
