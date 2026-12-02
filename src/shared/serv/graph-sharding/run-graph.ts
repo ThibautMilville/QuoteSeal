@@ -71,12 +71,12 @@ async function runOnInference(
     model: graphId,
     temperature: 0,
     messages: [
+      { role: "system", content: JSON.stringify(input) },
       {
-        role: "system",
+        role: "user",
         content:
-          "Execute this QuoteSeal graph on the user JSON. Return only JSON that matches the graph output schema.",
+          "Execute this QuoteSeal graph on the system JSON input. Return only JSON that matches the graph output schema.",
       },
-      { role: "user", content: JSON.stringify(input) },
     ],
   });
   const content = completion.choices[0]?.message?.content ?? "";
